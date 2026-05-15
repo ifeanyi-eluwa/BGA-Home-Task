@@ -21,6 +21,8 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@noble/curves": "~1.4.0",
+    "@noble/hashes": "~1.4.0",
     "axios": "^1.6.0",
     "cors": "^2.8.5",
     "dotenv": "^17.3.1",

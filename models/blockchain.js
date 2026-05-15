@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { secp256k1 } = require('@noble/curves/secp256k1');
 
 class Block {
   constructor(timestamp, transactions, previousHash = '') {
@@ -41,11 +42,20 @@ class Block {
 }
 
 class Transaction {
-  constructor(fromAddress, toAddress, amount) {
+  /**
+   * @param {string|null} fromAddress Sender wallet address (compressed public
+   *   key hex). `null` denotes a mining-reward (coinbase) transaction.
+   * @param {string} toAddress Recipient wallet address.
+   * @param {number} amount Transferred amount.
+   * @param {number} [timestamp] Creation time in epoch ms. Accepted explicitly
+   *   so a signed transaction can be reconstructed with the exact timestamp it
+   *   was signed against (the signature covers the timestamp).
+   */
+  constructor(fromAddress, toAddress, amount, timestamp = Date.now()) {
     this.fromAddress = fromAddress;
     this.toAddress = toAddress;
     this.amount = amount;
-    this.timestamp = Date.now();
+    this.timestamp = timestamp;
     this.signature = '';
   }
 
@@ -56,35 +66,46 @@ class Transaction {
       .digest('hex');
   }
 
-  signTransaction(signingKey) {
-    if (signingKey.getPublic('hex') !== this.fromAddress) {
+  /**
+   * Signs this transaction's hash with the sender's private key.
+   *
+   * @param {string} privateKeyHex secp256k1 private key (raw scalar hex).
+   * @throws {Error} If the key does not correspond to `fromAddress`.
+   */
+  signTransaction(privateKeyHex) {
+    const derivedAddress = Buffer.from(
+      secp256k1.getPublicKey(privateKeyHex, true)
+    ).toString('hex');
+
+    if (derivedAddress !== this.fromAddress) {
       throw new Error('You cannot sign transactions for other wallets!');
     }
 
-    const hashTx = this.calculateHash();
-    const sig = signingKey.sign(hashTx, 'base64');
-    this.signature = sig.toDER('hex');
+    this.signature = secp256k1
+      .sign(this.calculateHash(), privateKeyHex)
+      .toCompactHex();
   }
 
+  /**
+   * Verifies the transaction's signature against its sender address.
+   *
+   * @returns {boolean} `true` if the transaction is a mining reward or carries
+   *   a valid signature produced by the owner of `fromAddress`.
+   */
   isValid() {
+    // Mining-reward transactions have no sender and are minted by the chain.
     if (this.fromAddress === null) return true;
 
+    // An unsigned transaction is never valid.
     if (!this.signature || this.signature.length === 0) {
-      return true;
+      return false;
     }
 
     try {
-      const publicKey = crypto.createPublicKey({
-        key: Buffer.from(this.fromAddress, 'hex'),
-        format: 'der',
-        type: 'spki',
-      });
-
-      return crypto.verify(
-        null,
-        Buffer.from(this.calculateHash()),
-        publicKey,
-        Buffer.from(this.signature, 'hex')
+      return secp256k1.verify(
+        this.signature,
+        this.calculateHash(),
+        this.fromAddress
       );
     } catch {
       return false;
@@ -126,6 +147,10 @@ class Blockchain {
   addTransaction(transaction) {
     if (!transaction.fromAddress || !transaction.toAddress) {
       throw new Error('Transaction must include from and to address');
+    }
+
+    if (!transaction.signature || transaction.signature.length === 0) {
+      throw new Error('Cannot add an unsigned transaction to the chain');
     }
 
     if (!transaction.isValid()) {

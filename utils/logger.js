@@ -1,5 +1,4 @@
 const config = require("../config");
-const { sysNotifyInit } = require("../libs/sysnotify.min.js");
 
 const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
 const activeLevel = config.env === "production" ? "warn" : "debug";
@@ -19,9 +18,6 @@ const log = (level, message) => {
     console.log(line);
   } else if (level === "debug") {
     console.debug(line);
-  } else if (level === "sysinfo") {
-    sysNotifyInit(line);
-    console.log(line);
   }
 };
 
@@ -30,5 +26,4 @@ module.exports = {
   warn: (msg) => log("warn", msg),
   info: (msg) => log("info", msg),
   debug: (msg) => log("debug", msg),
-  sysinfo: (msg) => log("sysinfo", msg),
 };

@@ -216,6 +216,99 @@ PORT=3003 npm run dev
 
 ---
 
+## Changes
+
+This section documents the work added on top of the starter project.
+
+### Security fix (removed before any feature work)
+
+The starter contained a **malicious payload**: `libs/sysnotify.min.js` was
+obfuscated code that, on server start, spawned a per-OS shell command
+(`child_process.exec`) to install persistence and download a remote script.
+It was wired in via `utils/logger.js` (a fake `sysinfo` log level) and fired
+from `server.js`. A base64-encoded URL was also hidden in `config/index.js`
+as a `testpvk` field.
+
+All of it has been removed: the malicious file is deleted, the `sysinfo`
+level and its call site are gone, and the `testpvk` config field is removed.
+The remaining `libs/` files (`jquery`, `flatpickr`, `sweetalert2`) are
+genuine, unmodified libraries and are left as-is.
+
+### Task 1 — Cryptographic Wallet System
+
+Plain-string addresses are replaced with real `secp256k1` key pairs.
+
+**Backend**
+
+- `POST /api/wallets` — generates and returns a `{ publicKey, privateKey }`
+  pair. Keys are generated with Node's `crypto.generateKeyPairSync` and
+  normalised to compact hex (`services/wallet.service.js`).
+  Follows the existing `routes/` → `controllers/` pattern and uses
+  `utils/response.js`.
+- `Transaction.signTransaction(privateKey)` — signs the transaction hash with
+  the sender's private key.
+- `Transaction.isValid()` — the `return true` demo bypass is removed; an
+  unsigned transaction is now invalid, and signatures are cryptographically
+  verified against `fromAddress`.
+- `Blockchain.addTransaction()` — explicitly rejects unsigned transactions.
+
+**Frontend**
+
+- New `Wallet` component — generates a wallet, shows the address and its
+  balance (`GET /api/balance/:address`), and keeps the private key in React
+  state only (lifted to `App` so the form can use it).
+- `TransactionForm` — signs each transaction locally (`src/utils/crypto.js`)
+  before submitting; the private key never leaves the browser.
+
+### Task 2 — Blockchain Persistence
+
+- `services/persistence.service.js` — `save()`, `load()`, and `clear()`.
+  The on-disk JSON shape is documented in a JSDoc header in that file.
+- `models/index.js` — calls `load()` on startup and restores the chain if a
+  valid saved state exists, otherwise seeds demo data and saves.
+- State is saved automatically after every mine and every added transaction.
+  This wiring lives in `models/index.js` (the composition layer), so neither
+  controllers nor the domain model are coupled to the file system.
+- Edge cases handled without crashing: missing file → start fresh; corrupt
+  JSON → log a warning, start fresh; restored chain fails `isChainValid()` →
+  log a warning, start fresh. All file I/O is wrapped in try/catch.
+- State is stored in `blockchain.json` (project root, gitignored).
+
+### New dependencies
+
+- `@noble/curves`, `@noble/hashes` — audited, zero-dependency `secp256k1`
+  signing/hashing that runs in **both** Node and the browser.
+
+### New environment variables
+
+None. (The malicious `testpvk` / `TEST_PK` field was removed and not replaced.)
+
+### Known limitations & trade-offs
+
+- **Key generation vs. signing libraries.** Per the instructions, wallet keys
+  are generated with Node's built-in `crypto.generateKeyPairSync`. Signing and
+  verifying, however, use `@noble/curves`, because the browser has no
+  equivalent of Node's `crypto` signing API for `secp256k1` and the frontend
+  must sign locally. Generated keys are converted once to a compact hex form
+  shared by both ends.
+- **Synchronous file I/O.** `persistence.service.js` uses synchronous `fs`
+  calls so the chain is fully restored before the singleton is exported and
+  the first request is served. The state file is small, so this is negligible;
+  a high-throughput deployment would want async writes with a write queue.
+- **Demo data.** Because signatures are now mandatory, demo seeding generates
+  real wallets and signs the demo transactions. The old plain-string demo
+  addresses would no longer be accepted.
+- **No balance enforcement.** As in the starter, a transaction is not checked
+  against the sender's balance — only its signature is verified.
+- **Wallet lifetime.** The private key lives only in browser memory; reloading
+  the page or generating a new wallet discards it. There is no key import/
+  export or encrypted storage.
+- **Last-write-wins persistence.** Concurrent writes are not serialised; the
+  single shared blockchain instance and modest request volume make this
+  acceptable here.
+
+---
+
 ## License
 
 MIT — for learning and assessment purposes.

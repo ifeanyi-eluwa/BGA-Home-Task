@@ -13,8 +13,19 @@ export const fetchPendingTransactions = () =>
 export const fetchAllTransactions = () =>
   client.get(ENDPOINTS.TRANSACTIONS_ALL);
 
-export const addTransaction = (fromAddress, toAddress, amount) =>
-  client.post(ENDPOINTS.TRANSACTIONS, { fromAddress, toAddress, amount });
+/**
+ * Generates a new cryptographic wallet.
+ * @returns {Promise<{ success: boolean, wallet: { publicKey: string, privateKey: string } }>}
+ */
+export const createWallet = () => client.post(ENDPOINTS.WALLETS);
+
+/**
+ * Submits an already-signed transaction.
+ * @param {{ fromAddress: string, toAddress: string, amount: number,
+ *           timestamp: number, signature: string }} signedTransaction
+ */
+export const addTransaction = (signedTransaction) =>
+  client.post(ENDPOINTS.TRANSACTIONS, signedTransaction);
 
 export const mineBlock = (miningRewardAddress = 'miner1') =>
   client.post(ENDPOINTS.MINE, { miningRewardAddress });
